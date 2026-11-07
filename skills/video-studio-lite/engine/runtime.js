@@ -76,6 +76,17 @@ function prep(){
     if (['words', 'letters', 'lines', 'pops'].includes(r.a)) r.kids = Array.from(el.querySelectorAll(':scope .kp'));
     EL[el.id] = r;
   });
+  // swap / tally cues change what an element says: its content moves into a wrapper whose
+  // children are switched (the original nodes are kept, so typing and counting still work)
+  for (const c of window.__CUES || []) {
+    if (!c || (c.k !== 'swap' && c.k !== 'tally')) continue;
+    const el = document.getElementById(c.el);
+    if (!el || el.__sw) continue;
+    const w = document.createElement('span'); w.className = 'swc';
+    while (el.firstChild) w.appendChild(el.firstChild);
+    el.appendChild(w);
+    el.__sw = {w, orig: Array.from(w.childNodes), cur: null};
+  }
 }
 // easing curves; the theme's motion preset picks one for fades, draws, wipes and masks
 const EASE = {
@@ -202,6 +213,87 @@ let cueDirty = [];
 function clearCues(){
   for (const e of cueDirty) { const s = e.style; s.translate = ''; s.scale = ''; s.rotate = ''; s.filter = ''; s.opacity = ''; s.transformOrigin = ''; s.transformBox = ''; }
   cueDirty = [];
+  for (const el of swDirty) { const st = el.__sw; setNodes(st, st.orig); st.w.style.opacity = ''; st.w.style.transform = ''; }
+  swDirty = [];
+  for (const d of arrDirty) { d.style.translate = ''; d.style.fill = ''; d.style.opacity = ''; }
+  arrDirty = [];
+}
+let swDirty = [], arrDirty = [];
+function setNodes(st, nodes){
+  if (st.cur === nodes) return;
+  st.w.replaceChildren(...nodes); st.cur = nodes;
+}
+// the nodes a swap / tally cue puts in (made once), and the numbers in them
+function cueNodes(c){
+  if (!c.__nodes) {
+    const t = document.createElement('template'); t.innerHTML = c.a.html || '';
+    c.__nodes = Array.from(t.content.childNodes);
+    c.__nums = [];
+    const walk = n => { if (n.nodeType === 3) { if (/\d/.test(n.textContent)) c.__nums.push({node: n, text: n.textContent}); } else n.childNodes.forEach(walk); };
+    c.__nodes.forEach(walk);
+  }
+  return c.__nodes;
+}
+const numsOf = nodes => (nodes.map(n => n.textContent).join('').match(NUM) || []).map(m => parseFloat(m.replace(/,/g, '')));
+// every number in `text` rolled from the matching old value (by position) towards its own by k
+function rollBetween(text, olds, k, i = 0){
+  return text.replace(NUM, m => {
+    const dec = (m.split('.')[1] || '').length, v = parseFloat(m.replace(/,/g, '')), o = olds[i++] ?? 0;
+    let s = (o + (v - o) * k).toFixed(dec);
+    if (m.includes(',')) { const [a, d] = s.split('.'); s = a.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (d ? '.' + d : ''); }
+    return s;
+  });
+}
+// swap: old words out, the box stays, new words in. tally: the numbers roll from the old values to the new
+function applySwaps(sw){
+  for (const [el, L] of sw) {
+    const st = el.__sw;
+    if (!st) continue;
+    L.sort((x, y) => x[2] - y[2]);
+    const [tau, c] = L[L.length - 1], prev = L.length > 1 ? L[L.length - 2][1] : null;
+    const before = prev ? cueNodes(prev) : st.orig, after = cueNodes(c), u = clamp(tau / c.d);
+    if (prev) prev.__nums.forEach(n => { n.node.textContent = n.text; });
+    if (c.k === 'tally') {
+      const olds = numsOf(before), k = u >= 1 ? 1 : EASE.quartOut(u);
+      setNodes(st, after);
+      let at = 0;  // numbers are matched by position across all of the new text, node after node
+      c.__nums.forEach(n => { n.node.textContent = k >= 1 ? n.text : rollBetween(n.text, olds, k, at); at += (n.text.match(NUM) || []).length; });
+    } else if (u < 0.5) {
+      const e = EASE.cubicIn(u * 2);
+      setNodes(st, before); st.w.style.opacity = (1 - e).toFixed(4); st.w.style.transform = `translateY(${(-0.2 * e).toFixed(3)}em)`;
+    } else {
+      const e = EASE.cubicOut(u * 2 - 1);
+      setNodes(st, after); st.w.style.opacity = e.toFixed(4); st.w.style.transform = `translateY(${(0.25 * (1 - e)).toFixed(3)}em)`;
+    }
+    swDirty.push(el);
+  }
+}
+// arrange: the dots of a dots() group travel to a new layout, one after another, optionally changing colour
+function applyArranges(arr){
+  for (const [el, L] of arr) {
+    L.sort((x, y) => x[2] - y[2]);
+    const dots = Array.from(el.querySelectorAll('[data-i]')), n = dots.length;
+    const cur = dots.map(() => [0, 0]), fill = dots.map(() => null), op = dots.map(() => 1);
+    for (const [tau, c] of L) {
+      const a = c.a, st = a.st ?? 0.5, dur = c.d * (1 - st);
+      dots.forEach((d, i) => {
+        const delay = c.d * st * (a.order ? a.order[i] : (n > 1 ? i / (n - 1) : 0));
+        const e = EASE.cubicInOut(clamp((tau - delay) / Math.max(dur, 1e-3)));
+        const to = a.pos[i] || cur[i];
+        cur[i] = [lerp(cur[i][0], to[0], e), lerp(cur[i][1], to[1], e)];
+        const f = Array.isArray(a.fill) ? a.fill[i] : a.fill;
+        if (f) fill[i] = e >= 0.5 ? f : fill[i];
+        const o = Array.isArray(a.op) ? a.op[i] : a.op;
+        if (o !== undefined && o !== null) op[i] = lerp(op[i], o, e);
+      });
+    }
+    dots.forEach((d, i) => {
+      d.style.translate = `${cur[i][0].toFixed(2)}px ${cur[i][1].toFixed(2)}px`;
+      if (fill[i]) d.style.fill = fill[i];
+      if (op[i] !== 1) d.style.opacity = op[i].toFixed(3);
+      arrDirty.push(d);
+    });
+  }
 }
 const smooth = u => u * u * (3 - 2 * u);
 const CURVE = {smooth: EASE.cubicInOut, snap: EASE.expoOut, soft: EASE.sineInOut, linear: EASE.linear, spring: u => spring(u, 0.55, 11), arc: EASE.sineInOut};
@@ -213,12 +305,15 @@ function applyCues(q){
     return p;
   };
   let focus = [];
+  const sw = new Map(), arr = new Map(), push = (m, el, x) => { if (!m.has(el)) m.set(el, []); m.get(el).push(x); };
   for (const [i, v] of Object.entries(q)) {
     const c = CUES[i], [tau, t0] = Array.isArray(v) ? v : [v, 0];
     if (!c || c.el === '@cam') continue;
     if (c.k === 'focus' || c.k === 'unfocus') { focus.push([tau, c, t0]); continue; }
     const el = document.getElementById(c.el);
     if (!el) continue;
+    if (c.k === 'swap' || c.k === 'tally') { push(sw, el, [tau, c, t0]); continue; }
+    if (c.k === 'arrange') { push(arr, el, [tau, c, t0]); continue; }
     const P = get(el), a = c.a || {}, u = Math.min(1, Math.max(0, tau / c.d));
     switch (c.k) {
       case 'pulse': { const k = 1 + (a.amp ?? 0.12) * Math.sin(Math.PI * u); P.sx *= k; P.sy *= k; break; }
@@ -262,6 +357,8 @@ function applyCues(q){
       }
     }
   }
+  applySwaps(sw);
+  applyArranges(arr);
   // moves: each starts from wherever the previous one on that element had got to
   for (const P of pose.values()) {
     if (!P.moves.length) continue;
@@ -309,7 +406,10 @@ const touch = (...els) => { dirty.push(...els); };
 function clearDirty(){
   for (const e of dirty) { const s = e.style; s.transform = ''; s.translate = ''; s.scale = ''; s.opacity = ''; s.clipPath = ''; s.background = ''; s.zIndex = ''; s.transformOrigin = ''; }
   dirty = [];
+  for (const e of fdirty) e.style.filter = '';
+  fdirty = [];
 }
+let fdirty = [];
 function camera(sec, c){
   const w = sec.querySelector(':scope > .cam');
   if (!w) return;
@@ -367,6 +467,13 @@ function transition(tr, p, pe, c){
       break;
     }
     case 'magic': return magic(tr, p, pe, c);
+    // out of focus: the old slide blurs away while the new one comes into focus over it
+    case 'blur': {
+      pe.style.filter = `blur(${(18 * e).toFixed(2)}px)`;
+      c.style.opacity = EASE.sineInOut(p); c.style.filter = p >= 1 ? '' : `blur(${(18 * (1 - e)).toFixed(2)}px)`;
+      fdirty.push(pe, c);
+      break;
+    }
     // the camera pushes into an element of the old slide until it fills the frame; the new slide is inside it
     case 'through': {
       const el = typeof tr.o === 'string' && document.getElementById(tr.o);

@@ -328,10 +328,12 @@ def make_pulse(total, seed=7, bpm=112, intro=0.0, outro_at=None):
     return (x[:, :int(total * SR)] * 0.9).astype(np.float32)
 
 
-def load_music(path, total, ffmpeg='ffmpeg', fade=2.0):
-    """A music file (the user's own, licensed for this use) as a stereo bed of `total` seconds, looped if short."""
+def load_music(path, total, ffmpeg='ffmpeg', fade=2.0, start=0.0):
+    """A music file (the user's own, licensed for this use) as a stereo bed of `total` seconds, looped if short.
+    start: skip the file's first seconds (a slow fade-in or intro); the bed then fades in over 0.8 s."""
     import subprocess
-    raw = subprocess.run([ffmpeg, '-v', 'error', '-i', str(path), '-f', 'f32le', '-ac', '2', '-ar', str(SR), '-'],
+    seek = ['-ss', f'{start:.3f}'] if start else []
+    raw = subprocess.run([ffmpeg, '-v', 'error', *seek, '-i', str(path), '-f', 'f32le', '-ac', '2', '-ar', str(SR), '-'],
                          capture_output=True, check=True).stdout
     x = np.frombuffer(raw, dtype=np.float32).reshape(-1, 2).T
     n = int(total * SR)
@@ -340,6 +342,8 @@ def load_music(path, total, ffmpeg='ffmpeg', fade=2.0):
     x = x[:, :n].copy()
     t = _t(n)
     x *= np.clip((total - t) / fade, 0, 1)
+    if start:
+        x *= np.clip(t / 0.8, 0, 1)
     return (x / (np.abs(x).max() + 1e-9) * 0.9).astype(np.float32)
 
 

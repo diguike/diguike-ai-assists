@@ -94,7 +94,7 @@ def styles_list():
         print(f'\n{label}')
         for k, v in theme.parts(kind).items():
             print(f'  {k:10s} {v["name"]}：{v.get("desc", "")}')
-    print('\n转场 Slide(trans=...)：fade push up zoom wipe iris magic cut')
+    print('\n转场 Slide(trans=...)：fade push up zoom wipe iris magic through cut blur')
     print('对照图：studio styles gallery    动起来看：studio styles silent <预设> [motion=...]')
 
 
@@ -225,6 +225,8 @@ def selftest():
             r = subprocess.run([sys.executable, str(ENGINE / 'build.py'), str(d), 'stills'], capture_output=True, text=True, encoding='utf-8', errors='replace')
             n = len(list((d / 'work' / 'stills').glob('*.png')))
             check(f'{tpl}出图（{n} 页）', r.returncode == 0 and n > 0, (r.stderr or r.stdout).strip()[-600:])
+            r = subprocess.run([sys.executable, str(ENGINE / 'build.py'), str(d), 'scan', 'silent'], capture_output=True, text=True, encoding='utf-8', errors='replace')
+            check(f'{tpl}渲染前扫描', r.returncode == 0 and (d / 'work' / 'silent' / 'scan.txt').exists(), (r.stderr or r.stdout).strip()[-600:])
     print('selftest ok' if ok else 'selftest FAILED')
     sys.exit(0 if ok else 1)
 

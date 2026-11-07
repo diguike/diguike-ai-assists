@@ -129,6 +129,199 @@ def blank_starts(plan):
     return out
 
 
+# ---------------------------------------------------------------- dense scan before the long render
+# What the finished-film QC kept finding (S05-01 … S05-08, 指数基金怎么选): text pushed by a camera into
+# the crop zone, under the signature or the corner mark, off the edge, hit by a subtitle for one second.
+# One frame per line can't see those, a human only sees them after the render. This reads the geometry
+# of every text four times a second, without a single screenshot.
+
+SCAN_STEP = 0.25
+BLOCK = {'压字幕', '出画', '裁切区', '碰签名'}  # worth stopping the long render for
+# seconds a problem must last; camera moves and fly-ins pass through these places and don't count,
+# except the subtitle, which is on top of whatever is there, moving or not
+MIN_LAST = {'压字幕': .4, '出画': 1.0, '裁切区': 1.0, '碰签名': 1.0, '字压字': .75, '被挡': .75, '字太小': 1.5, '单字折行': .75}
+CROP = 110 / 1080   # full-screen phones crop ~100 px a side of a 1080-wide portrait video
+SMALL = 22 / 1080   # of the short side
+IDLE = 8.0          # seconds with nothing new on screen (the storyboard asks for 6, the QC minded 10)
+
+
+def _hit(a, b, pad=0):
+    return a[2] > b[0] - pad and a[0] < b[2] + pad and a[3] > b[1] - pad and a[1] < b[3] + pad
+
+
+def _area(a, b):
+    return max(0, min(a[2], b[2]) - max(a[0], b[0])) * max(0, min(a[3], b[3]) - max(a[1], b[1]))
+
+
+def _inked(r):
+    """A text line's box without the leading: tight titles have touching line boxes but no touching ink."""
+    d = (r[3] - r[1]) * .2
+    return [r[0], r[1] + d, r[2], r[3] - d]
+
+
+def _grams(s):
+    s = re.sub(r'[^\w一-鿿]', '', s)
+    return {s[i:i + 2] for i in range(len(s) - 1)}
+
+
+class Scan:
+    """Feed it one __scan() result per sample; it collects problems as (kind, element) -> times."""
+
+    def __init__(self, w, h, zones, ignore=()):
+        self.w, self.h, self.ignore = w, h, tuple(ignore)
+        self.portrait = h > w
+        self.zones = zones
+        self.times, self.detail, self.last = {}, {}, {}
+        self.idle, self.anchor, self.since, self.slide, self.said = [], {}, 0.0, None, ''
+
+    def _add(self, kind, key, t, detail):
+        k = (kind, key)
+        self.times.setdefault(k, []).append(t)
+        self.detail.setdefault(k, detail)
+
+    def _still(self, t, slide, items, narr):
+        """How long since anything on screen last changed: a new text, a text moved or rewritten."""
+        now = {i['id'] + '|' + i['text']: i['lines'][0] for i in items}
+        moved = set(now) != set(self.anchor) or any(abs(now[k][0] - v[0]) > 12 or abs(now[k][1] - v[1]) > 12 for k, v in self.anchor.items())
+        if moved or slide != self.slide:
+            if self.slide is not None and t - self.since >= IDLE:
+                self.idle.append((self.slide, self.since, t, self.said))
+            self.anchor, self.since, self.slide, self.said = now, t, slide, narr
+        self.said = self.said or narr
+
+    def feed(self, t, s, narr='', slide=None):
+        items = s['items']
+        band = s.get('band')
+        if band:  # under the solid part of the strip nobody can see it
+            items = [dict(i, lines=ls) for i in items if (ls := [r for r in i['lines'] if (r[1] + r[3]) / 2 > band[0]])]
+        self._still(t, slide, items, narr)
+        pos = {}
+        for it in items:
+            pos[it['id'] + '|' + it['text'][:12]] = it['lines'][0]
+        for it in items:
+            key = it['id'] + '「' + it['text'][:14] + '」'
+            if any(x and (x in it['id'] or x in it['text']) for x in self.ignore):
+                continue
+            was = self.last.get(it['id'] + '|' + it['text'][:12])
+            now = it['lines'][0]
+            settled = was is not None and abs(was[0] - now[0]) <= 6 and abs(was[1] - now[1]) <= 6
+            for r in it['lines']:
+                if any(_hit(r, q, 2) for q in s['sub']):
+                    self._add('压字幕', key, t, f'y {r[1]}–{r[3]}')
+            if not settled:
+                continue
+            for r in it['lines']:
+                if r[0] < -1 or r[2] > self.w + 1 or r[1] < -1 or r[3] > self.h + 1:
+                    self._add('出画', key, t, f'x {r[0]}–{r[2]} y {r[1]}–{r[3]}')
+                    break
+            for z in self.zones:
+                r = next((q for q in it['lines'] if _hit(q, z['box'])), None)
+                if r:
+                    self._add('裁切区' if '裁切' in z['name'] else '进' + z['name'], key, t, f'x {r[0]}–{r[2]}')
+                    break
+            # half out of the fade behind the signature, or on the signature / corner mark itself
+            r = next((x for x in it['lines'] if band and (x[1] + x[3]) / 2 < band[1] - 6), None)
+            r = r or next((x for x in it['lines'] for q in s['wm'] if _hit(x, q, 12)), None)
+            if r:
+                self._add('碰签名', key, t, f'y {r[1]}–{r[3]}')
+            if it['part'] > 0 and it['o'] >= .5:
+                self._add('被挡', key, t, f'挡住 {it["part"]:.0%}')
+            g = _grams(it['text'])
+            if it['fs'] < SMALL * min(self.w, self.h) and narr and g and len(g & _grams(narr)) >= .5 * len(g):
+                self._add('字太小', key, t, f'{it["fs"]:.0f}px')
+            if len(it['lines']) > 1 and re.search(r'[一-鿿]', it['text']):
+                r = it['lines'][-1]
+                if r[2] - r[0] < 1.35 * it['fs']:
+                    self._add('单字折行', key, t, '最后一行只有一个字')
+        solid = [i for i in items if i['o'] >= .5 and i['part'] == 0]
+        for x in range(len(solid)):
+            for y in range(x + 1, len(solid)):
+                a, b = solid[x], solid[y]
+                if a['id'] == b['id'] and a['text'] == b['text']:
+                    continue
+                for p in a['lines']:
+                    for q in b['lines']:
+                        p2, q2 = _inked(p), _inked(q)
+                        if _hit(p2, q2) and _area(p2, q2) > max(120, .12 * min((p2[2] - p2[0]) * (p2[3] - p2[1]), (q2[2] - q2[0]) * (q2[3] - q2[1]))):
+                            if not any(z and (z in a['id'] or z in a['text'] or z in b['id'] or z in b['text']) for z in self.ignore):
+                                self._add('字压字', f'{a["id"]}「{a["text"][:10]}」×{b["id"]}「{b["text"][:10]}」', t, '')
+                            break
+                    else:
+                        continue
+                    break
+        self.last = pos
+
+    def ranges(self):
+        """[(kind, key, t0, t1, detail)] of everything that lasted long enough, earliest first."""
+        out = []
+        for (kind, key), ts in self.times.items():
+            ts = sorted(ts)
+            a = b = ts[0]
+            spans = []
+            for x in ts[1:]:
+                if x - b > SCAN_STEP * 2.5:
+                    spans.append((a, b))
+                    a = x
+                b = x
+            spans.append((a, b))
+            for a, b in spans:
+                if b - a + SCAN_STEP >= MIN_LAST.get(kind, 1.0):
+                    out.append((kind, key, a, b + SCAN_STEP, self.detail[(kind, key)]))
+        return sorted(out, key=lambda r: r[2])
+
+
+def idle_candidates(plan, limit):
+    """idle_pages as (slide, from, to, said), for the scan to check against the picture."""
+    out = []
+    for ln in idle_pages(plan, limit):
+        m = re.match(r'(\S+)\s+[\d.]+s 静止（([\d.]+)–([\d.]+)s）(?:  在念：(.*)…)?', ln)
+        if m:
+            out.append((m[1], float(m[2]), float(m[3]), m[4] or ''))
+    return out
+
+
+def scan_plan_notes(plan):
+    """What the timeline alone can tell: too short a rest on the finished picture, stretches with nothing new."""
+    notes = []
+    slides, cues = plan['slides'], plan.get('cues') or []
+    if len(slides) > 1 and cues:
+        last, end = slides[-2], slides[-1]
+        if end['end'] - end['start'] < 6:  # a short end card: the page before it is the one to save
+            said = [c for c in cues if last['start'] <= c['start'] < last['end']]
+            if said:
+                rest = last['end'] - said[-1]['end']
+                if rest < 1.5:
+                    notes.append(f"结尾停留 {last['id']} 念完后只停 {rest:.1f}s 就换片尾（至少 1.5s：最后一句加 pause）")
+    return notes
+
+
+def scan_report(sc, notes):
+    """(lines of scan.txt, number of blocking problems)."""
+    rows = sc.ranges()
+    still = sorted(sc.idle, key=lambda x: x[1] - x[2])
+    notes = notes + [f'没有新东西 {sid} {b - a:.1f}s（{a:.1f}–{b:.1f}s）只有字幕在换' + (f'，在念：{said[:16]}…' if said else '')
+                     for sid, a, b, said in still[:5]]
+    if len(still) > 5:
+        notes.append(f'没有新东西 另有 {len(still) - 5} 段（列的是最久的 5 段）')
+    block = [r for r in rows if r[0] in BLOCK]
+    rest = [r for r in rows if r[0] not in BLOCK]
+    # small text is a judgement call and comes in dozens: one line per element, longest first, at the end
+    longest = {}
+    for r in rest:
+        if r[0] == '字太小':
+            longest[(r[1], r[4])] = longest.get((r[1], r[4]), 0) + r[3] - r[2]
+    rest = [r for r in rest if r[0] != '字太小']
+    small = [f'{d:5.1f}s 共计 {k[0]}  {k[1]}' for k, d in sorted(longest.items(), key=lambda kv: -kv[1])]
+    fmt = lambda r: f'{r[2]:7.1f}–{r[3]:<7.1f} {r[0]:<4s} {r[1]}' + (f'  {r[4]}' if r[4] else '')  # noqa: E731
+    lines = ['# 渲染前扫描：每 0.25 秒读一遍所有文字的真实位置（镜头、场景都算上），没有截图。',
+             '# 阻断 = 成片质检每期都在抓的硬伤，`all` 会停在这里；确实是有意的，写进 META["scan_ignore"]（元素 id 或文字片段）。', '',
+             f'# 阻断 {len(block)} 处'] + ([fmt(r) for r in block] or ['（无）'])
+    lines += ['', f'# 建议 {len(rest) + len(notes)} 处'] + ([fmt(r) for r in rest] + notes or ['（无）'])
+    if small:
+        lines += ['', f'# 字太小 {len(small)} 个（小于 {SMALL * 1080:.0f}px，且正好念到它；手机上看不清的才要改）'] + small
+    return lines, len(block)
+
+
 # ---------------------------------------------------------------- reference clips
 
 CHARS = ' .:-=+*#%@'

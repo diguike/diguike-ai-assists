@@ -169,7 +169,7 @@ def text_width(text, size):
     return w
 
 
-TRANSITIONS = ('fade', 'push', 'up', 'zoom', 'wipe', 'iris', 'magic', 'through', 'cut')
+TRANSITIONS = ('fade', 'push', 'up', 'zoom', 'wipe', 'iris', 'magic', 'through', 'cut', 'blur')
 CAM_CURVES = ('smooth', 'whip', 'snap', 'slow')
 
 
@@ -378,13 +378,15 @@ class Slide:
         svg_u = svg.format('', ''.join(self.under)) if self.under else ''
         svg_o = svg.format(' top', ''.join(self.over)) if self.over else ''
         bg = 'bg-cover' if self.bg in ('cover', 'yellow') else ''
+        # any other colour ('#2B1BE6', 'var(--primary)') paints this slide only: section colours of a poster look
+        paint = f' style="--bg:{self.bg}"' if self.bg not in ('white', 'cover', 'yellow') else ''
         body = f'{svg_u}{"".join(self.parts)}{svg_o}'
         if self.has_cam():  # everything the camera sees; watermark stays outside
             size = f' style="width:{self.world[0]}px;height:{self.world[1]}px"' if self.world else ''
             body = f'<div class="cam"{size}>{body}</div>'
         if self.drift:
             body = f'<div class="drift" data-drift="{self.drift}">{body}</div>'
-        return f'<section class="slide {bg}" id="{self.id}">{body}</section>'
+        return f'<section class="slide {bg}" id="{self.id}"{paint}>{body}</section>'
 
     def moving(self):
         """Does this slide change on every frame (a scene, or a slow drift)?"""
@@ -716,9 +718,139 @@ def cover_page(top_text=None, box_html='', size=None, **kw):
 
 def end_slide(sid='end', name='结尾', lines=None):
     """End card with the theme's brand: series + end_card text, narrated with T.outro."""
-    s = Slide(sid, name=name, bg='cover', rate='+15%')
+    # takes=4: the cloned voice often clips the last syllable of a sign-off (下期见 -> 下期)
+    s = Slide(sid, name=name, bg='cover', rate='+15%', takes=4)
     s.add(cover(T.series, T.end_card, box_font=86, box_h=200))
     lines = T.outro if lines is None else lines
     for i, line in enumerate(lines):
         s.beat(line, pause=1.8 if i == len(lines) - 1 else None)
     return s
+
+
+# ---------------------------------------------------------------- explaining kit (2026-11-05)
+# A few blocks that help a picture explain, after studying 阿杜Next's open templates
+# (adu-motion-video, MIT) and his MotionGit explainers; rebuilt for this engine, nothing copied.
+# Text that changes inside a box that stays, numbers that roll between values, unit dots that
+# regroup (the same crowd, a new grouping), a balance that tips, a card that branches into its
+# parts; the 'blur' slide transition. All opt-in. See skill/references/atoms.md「讲解积木」.
+
+def swap(eid, html, d=0.6, sfx=AUTO):
+    """Changes what an element says while the element itself stays: the old words leave, then the
+    new ones come in (the box, card or position does not move). A later swap continues from it."""
+    return Cue(eid, 'swap', d, sfx, persist=True, html=html)
+
+
+def tally(eid, html, d=1.0, sfx='tick'):
+    """Rolls every number in the element from its current value to the one in `html`
+    (matched by position): 9/10 -> 81/90, 50% -> 82%. The text around the numbers switches at once."""
+    return Cue(eid, 'tally', d, sfx, persist=True, html=html)
+
+
+# unit dots ------------------------------------------------------------------------------------
+DOTS = {}
+
+
+def grid_pts(n, cols, x, y, gap=40):
+    """n points in rows of `cols`, top-left point at (x, y)."""
+    return [(x + (i % cols) * gap, y + (i // cols) * gap) for i in range(n)]
+
+
+def row_pts(n, x, y, gap=40):
+    return [(x + i * gap, y) for i in range(n)]
+
+
+def cluster_pts(n, cx, cy, r, seed=1):
+    """n points packed loosely in a circle (a crowd), the same every time for one seed."""
+    rnd, out = random.Random(seed), []
+    for i in range(n):
+        a, k = i * 2.39996, math.sqrt((i + 0.5) / n)   # sunflower spiral, then a little jitter
+        out.append((cx + r * k * math.cos(a) + rnd.uniform(-r, r) * 0.04, cy + r * k * math.sin(a) + rnd.uniform(-r, r) * 0.04))
+    return out
+
+
+def dots(prefix, pts, r=12, color=None, ring=None, stagger=None, a='pops', sfx='pop'):
+    """A group of unit dots (one dot = one person, one request, one day). They pop in one after another
+    as one element `prefix`; arrange(prefix, new_pts) sends the same dots somewhere else later, so the
+    viewer sees the same crowd regroup (two groups -> one grid of 100, a grid -> a bar).
+    ring: an outline colour for hollow dots instead of filled ones."""
+    n = len(pts)
+    DOTS[prefix] = list(pts)
+    gap = (0.6 / max(1, n - 1)) if stagger is None else stagger
+    one = 0.4
+    total = one + gap * (n - 1)
+    reg(prefix, a, dur=round(total, 3), kind='kinetic', sfx=sfx)
+    fill = 'none' if ring else (color or T.primary)
+    stroke = f' stroke="{ring}" stroke-width="{max(2, r * 0.22):.1f}"' if ring else ''
+    body = ''.join(f'<circle class="kp" data-i="{i}" cx="{x:.1f}" cy="{y:.1f}" r="{r}" fill="{fill}"{stroke}/>'
+                   for i, (x, y) in enumerate(pts))
+    return (f'<svg class="abs layer dots" width="{T.W}" height="{T.H}" style="overflow:visible">'
+            f'<g id="{prefix}" class="kin {a}" data-a="{a}" data-sf="{gap / total:.4f}" data-df="{one / total:.4f}">{body}</g></svg>')
+
+
+def arrange(prefix, pts, d=1.4, stagger=0.5, fill=None, op=None, order=None, sfx='swish'):
+    """The dots of dots(prefix) travel to new points (same count), one after another over the first
+    `stagger` share of d. fill: a colour for all, or a list per dot (None keeps it); op: opacity, one
+    or per dot; order: per-dot 0..1 start offsets (default: by index). Arranges chain."""
+    home = DOTS[prefix]
+    if len(pts) != len(home):
+        raise ValueError(f'arrange({prefix}): {len(pts)} points for {len(home)} dots')
+    pos = [[round(x - hx, 2), round(y - hy, 2)] for (x, y), (hx, hy) in zip(pts, home)]
+    return Cue(prefix, 'arrange', d, sfx, persist=True, pos=pos, st=stagger, fill=fill, op=op, order=order)
+
+
+# balance ---------------------------------------------------------------------------------------
+BALANCES = {}
+
+
+def balance(prefix, cx, cy, w=640, left='', right='', h=300, color=None, a='fade', sfx=AUTO):
+    """A balance: post, beam pivoting at (cx, cy) and two pans hanging from its ends with labels.
+    One element `prefix` for the entrance; tip(prefix, deg) tilts it (deg > 0: the right side drops).
+    Labels sit in the pans between the strings: three characters at most."""
+    reg(prefix, _anim(a, 'box'), kind='box', sfx=sfx)
+    BALANCES[prefix] = (w, h)
+    c = color or T.ink
+    half = w / 2
+
+    def pan(pid, x, label):  # two strings from the beam's end to the rim of a shallow bowl; the label sits in the bowl
+        return (f'<g id="{pid}"><path d="M{x - 112},{cy + 120} L{x},{cy} L{x + 112},{cy + 120}" fill="none" stroke="{c}" stroke-width="2.5"/>'
+                f'<path d="M{x - 124},{cy + 120} Q{x},{cy + 190} {x + 124},{cy + 120} Z" fill="var(--card,#fff)" stroke="{c}" stroke-width="4"/>'
+                f'<text x="{x}" y="{cy + 108}" text-anchor="middle" class="lbl" style="font-size:{T.px(46)}px">{label}</text></g>')
+    return (f'<svg class="abs layer" width="{T.W}" height="{T.H}" style="overflow:visible"><g id="{prefix}" data-a="{_anim(a, "box")}">'
+            f'<path d="M{cx},{cy} L{cx},{cy + h} M{cx - 90},{cy + h} L{cx + 90},{cy + h}" stroke="{c}" stroke-width="8" stroke-linecap="round"/>'
+            f'<g id="{prefix}_beam"><rect x="{cx - half}" y="{cy - 5}" width="{w}" height="10" rx="5" fill="{c}"/></g>'
+            f'<circle cx="{cx}" cy="{cy}" r="12" fill="var(--primary)"/>'
+            f'{pan(prefix + "_l", cx - half, left)}{pan(prefix + "_r", cx + half, right)}</g></svg>')
+
+
+def tip(prefix, deg, d=0.9, sfx='tone'):
+    """Tilts balance(prefix) to deg degrees (0 levels it); the pans follow the beam's ends and stay upright."""
+    w, _ = BALANCES[prefix]
+    k = math.radians(deg)
+    dx, dy = (w / 2) * (math.cos(k) - 1), (w / 2) * math.sin(k)
+    return Cue(f'{prefix}_beam', 'move', d, sfx, persist=True, rot=deg, curve='spring',
+               also=[move(f'{prefix}_l', dx=-dx, dy=-dy, d=d, curve='spring', sfx=None),
+                     move(f'{prefix}_r', dx=dx, dy=dy, d=d, curve='spring', sfx=None)])
+
+
+# branch -------------------------------------------------------------------------------------------
+def branch(s, prefix, x, y, labels, w=None, drop=70, gap=36, size=40, color=None, a='pop'):
+    """A connector that grows down from (x, y) (the bottom centre of a card) and splits into one chip
+    per label: the card 'branches' into its parts. Elements: prefix_stem, prefix_bar, prefix_l0..,
+    prefix_c0..; returns the show list in order (stem, bar, then each drop and chip)."""
+    n = len(labels)
+    cw = w or max(T.px(size) * (len(lb) * 1.05 + 1.6) for lb in labels)
+    total = n * cw + (n - 1) * gap
+    xs = [x - total / 2 + cw / 2 + i * (cw + gap) for i in range(n)]
+    ybar = y + drop * 0.55
+    s.line(f'{prefix}_stem', x, y, x, round(ybar), color=color or T.primary, w=3)
+    show = [f'{prefix}_stem']
+    if n > 1:
+        s.line(f'{prefix}_bar', round(xs[0]), round(ybar), round(xs[-1]), round(ybar), color=color or T.primary, w=3)
+        show.append(f'{prefix}_bar')
+    for i, (cx, lb) in enumerate(zip(xs, labels)):
+        s.line(f'{prefix}_l{i}', round(cx), round(ybar), round(cx), y + drop, color=color or T.primary, w=3, sfx=None)
+        reg(f'{prefix}_c{i}', a, kind='chip')
+        s.add(f'<div id="{prefix}_c{i}" class="abs bchip" data-a="{a}" style="left:{cx - cw / 2:.0f}px;top:{y + drop}px;'
+              f'width:{cw:.0f}px;font-size:{T.px(size)}px">{lb}</div>')
+        show += [f'{prefix}_l{i}', f'{prefix}_c{i}']
+    return show

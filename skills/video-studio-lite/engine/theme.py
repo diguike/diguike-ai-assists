@@ -221,6 +221,13 @@ class Theme:
         mo = copy.deepcopy(part('motion', 'keynote'))
         _merge(mo, part('motion', base))
         cfg['motion'] = _merge(mo, tweak)
+        # a theme's own "portrait" block: defaults for a vertical canvas (explicit arguments still win).
+        # Only the named theme's block counts, so a preset never inherits the base theme's vertical tweaks.
+        own = (preset if preset else cfg).get('portrait')
+        cfg.pop('portrait', None)
+        w, h = over.get('size', cfg['size'])
+        if own and h > w:
+            _merge(cfg, own)
         for k, v in over.items():
             if k in PART_FILES:
                 continue

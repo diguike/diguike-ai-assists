@@ -14,16 +14,24 @@ steps
   plan     timeline, subtitles (.srt), narration.wav, plan.json
   audio    background music + sound effects + final mix (mix.wav, out/音轨/)
   stills   final-state PNG of every slide, PDF, covers, work/contact.jpg (no TTS needed),
-           plus work/layout.txt: boxes that leave the canvas, overlap, overflow or cover the subtitles
-  render   all frames (Chrome) -> frames/
+           plus work/layout.txt: boxes that leave the canvas, overlap, overflow or cover the subtitles,
+           and work/poly.txt (the poly step)
+  poly     polyphones in the narration -> work/poly.txt, to rephrase while writing (no TTS needed)
+  sample   one real frame per beat (camera, subtitles, scene where they are at that moment)
+           -> work/sample.jpg + work/sample.txt (anything under the subtitles); seconds, before render
+  render   all frames (Chrome) -> frames/; frames whose page and state did not change are reused
   video    frames + mix.wav -> <name>.mp4
   preview  <slide_id> [slide_id2]  quick mp4 of a slide range -> work/preview.mp4
   silent   [slide_id [slide_id2]]  motion only, no voice: timings estimated from the script
            -> work/silent/silent.mp4 (try a look or a transition in a minute, before any TTS)
   rhythm   shot lengths, carries across slide changes, stillness, pages that sit idle -> work/rhythm.txt
+  scan     every text's real position four times a second, no screenshots -> work/scan.txt: under the subtitle,
+           in the crop zone, off the edge, on the signature, hidden, too small, jumps at transitions, covers.
+           `scan silent` does it before any voice, on estimated timings
+  gate     stop here if the last scan found blocking problems (part of `all`)
   freeze   mark out/ as published (out/.frozen): later builds write to work/out/ instead
-  all      tts plan audio stills render video
-  check    tts lint plan stills rhythm  (everything to review before the long render)
+  all      tts plan audio stills sample scan gate render video
+  check    tts lint plan stills rhythm sample scan  (everything to review before the long render)
 """
 import asyncio
 import hashlib
@@ -66,8 +74,8 @@ DUR = {'fade': .4, 'pop': .45, 'draw': .45, 'wipe': .5, 'growY': .5, 'growX': .6
 SILENT = False        # `silent` step: estimated timings, no voice (motion preview)
 PUNCT = '，。；？！：、,;?!:'
 DEFAULTS = {'voice': 'myvoice', 'myvoice': 'diguike', 'rate': '+22%', 'speed': 1.0, 'takes': 2, 'pron': {},
-            'lead': LEAD, 'tail': SLIDE_TAIL, 'gaps': None, 'caps': None,
-            'bgm': True, 'bgm_seed': 11, 'bgm_lu': -21.0, 'duck_db': 4.0, 'sfx': True, 'sfx_db': 0.0,
+            'lead': LEAD, 'lead_first': LEAD_FIRST, 'tail': SLIDE_TAIL, 'gaps': None, 'caps': None,
+            'bgm': True, 'bgm_start': 0.0, 'bgm_seed': 11, 'bgm_lu': -21.0, 'duck_db': 4.0, 'sfx': True, 'sfx_db': 0.0,
             **host.CONF.get('defaults', {})}
 
 SRC = WORK = OUT = EP = NAME = TTS_DIR = FRAMES = None
@@ -325,7 +333,8 @@ def tts_myvoice():
         lst.write_text(''.join(json.dumps(j, ensure_ascii=False) + '\n' for j in jobs), encoding='utf-8')
         audio_min = sum(len(j['text']) for j in jobs) / 5.8 / 60
         print(f"tts (myvoice): {len(jobs)} slides, ~{audio_min:.1f} min of audio, "
-              f"~{audio_min * 0.6 * takes + 0.5:.0f} min to synthesise (takes={takes})", flush=True)
+              f"up to ~{audio_min * 0.6 * takes + 0.5:.0f} min to synthesise (takes={takes}; "
+              f"sentences already synthesised are reused from myvoice-tts's sentence cache)", flush=True)
         run([myvoice_cli(), '--batch', str(lst), '--takes', str(takes), '--voice', myvoice_info()['name']])
     print('tts ok (myvoice):', len(EP.SLIDES), 'slides,', sum(len(s.beats) for s in EP.SLIDES), 'beats')
 
@@ -900,7 +909,7 @@ def cmd_plan():
         kind, td = slide_trans(s, si)
         if not novoice():  # cut to music: no padding, so slide changes land on the beats' grid
             if si == 0:
-                t += LEAD_FIRST
+                t += meta('lead_first')
             elif runs_on(EP.SLIDES[si - 1]):  # the sentence goes on: speak while the transition plays
                 t += max(0.12, 0.5 * td)
             else:
@@ -1108,7 +1117,8 @@ def write_script(plan):
 
 def music_bed(total, plan):
     """META bgm: True / 'lofi' (the house bed), 'ambient' (slow, drumless: 情感短片), 'glass' (ambient with a
-    quiet arpeggio: 原理动画), 'pulse' (driving, META bpm), a music file path, or False."""
+    quiet arpeggio: 原理动画), 'pulse' (driving, META bpm), a music file path (META bgm_start skips its first
+    seconds), or False."""
     m = meta('bgm')
     if not m:
         return None
@@ -1123,7 +1133,7 @@ def music_bed(total, plan):
     path = next((c for c in (Path(m), SRC / m, REPO / m) if c.exists()), None)
     if not path:
         sys.exit(f"music not found: {m} (META bgm: True, 'pulse', a file path or False)")
-    return A.load_music(path, total, ffmpeg())
+    return A.load_music(path, total, ffmpeg(), start=float(meta('bgm_start')))
 
 
 CUE_SFX = {'punch': 'impact', 'jump': 'pop', 'click': 'click'}  # anything else is silent unless it asks
@@ -1194,13 +1204,18 @@ def watermark():
     return f'<div class="wm">{T.watermark}</div>' if T.watermark else ''
 
 
-def deck_html(subs=True):
-    slides = []
+def slide_htmls():
+    out = []
     for s in EP.SLIDES:
         h = s.html()
         if s.wm:
             h = h.replace('</section>', watermark() + '</section>')
-        slides.append(h)
+        out.append(h)
+    return out
+
+
+def deck_html(subs=True):
+    slides = slide_htmls()
     sub = '<div id="sub"></div>' if subs else '<div id="sub" style="display:none"></div>'
     return page_html(''.join(slides) + fx_layers() + sub)
 
@@ -1296,29 +1311,80 @@ def _render_chunk(args):
     from playwright.sync_api import sync_playwright
     with sync_playwright() as pw:
         br, pg = open_page(pw, html_path, size)
-        for idx, st in items:
+        for key, st in items:
             pg.evaluate('st => window.__frame(st)', st)
-            pg.screenshot(path=str(Path(outdir) / f'r{idx:06d}.jpg'), type='jpeg', quality=94)
+            tmp = Path(outdir) / f'{key}.part.jpg'  # a killed render never leaves a half-written frame under its key
+            pg.screenshot(path=str(tmp), type='jpeg', quality=94)
+            tmp.replace(Path(outdir) / f'{key}.jpg')
         br.close()
     return len(items)
 
 
+FRAME_CACHE_V = 1  # bump when _render_chunk's output changes for the same page and state (quality, format)
+
+
+def page_sigs(html):
+    """(shared, [per slide]) fingerprints of what a frame depends on besides its state.
+
+    Each slide's own HTML and scene code go into its fingerprint; the rest of the deck (CSS, runtime,
+    action cues, film layers), the canvas, the browser and the assets the page names (size + mtime)
+    into the shared one. The parts cover the whole page, so a frame keyed by the shared fingerprint,
+    its slide's (and during a transition the previous slide's) and its state can never be stale."""
+    rest, per = html, []
+    for s, h in zip(EP.SLIDES, slide_htmls()):
+        sc = [s.scene[0], s.scene[1] or 'null'] if s.scene else []
+        for x in [h] + sc:
+            rest = rest.replace(x, '', 1)
+        per.append(hashlib.sha1('\0'.join([h] + sc).encode()).hexdigest())
+    g = hashlib.sha1(f'{FRAME_CACHE_V}|{T.W}x{T.H}|{chrome()}|'.encode() + rest.encode())
+    for rel in sorted(set(re.findall(r"assets/[^'\")\s,;]+", html))):
+        f = WORK / rel
+        if f.exists():
+            st = f.stat()
+            g.update(f'|{rel}|{st.st_size}|{st.st_mtime_ns}'.encode())
+    return g.hexdigest(), per
+
+
+def frame_key(sigs, st):
+    g, per = sigs
+    own = per[st['cur']] + (per[st['prev']] if st.get('prev') is not None else '')
+    return hashlib.sha1((g + own + json.dumps(st, sort_keys=True, separators=(',', ':'))).encode()).hexdigest()[:20]
+
+
 def render_frames(runs, outdir):
-    (WORK / 'deck.html').write_text(deck_html(), encoding='utf-8')
+    """Screenshot every unique frame state into outdir and write list.ffconcat.
+
+    Frames are stored by a key of (page fingerprint, frame state), so a re-render reuses every frame
+    whose slide and state are unchanged: editing one slide's layout or scene re-renders that slide only,
+    a narration edit re-renders from that line on (later frames move in time), a sound-only change
+    re-renders nothing. A change to the shared page (CSS, runtime, cues, an asset) renders everything."""
+    html = deck_html()
+    (WORK / 'deck.html').write_text(html, encoding='utf-8')
     outdir.mkdir(exist_ok=True)
-    for old in outdir.glob('*.jpg'):
-        old.unlink()
-    items = [(i, r['st']) for i, r in enumerate(runs)]
-    chunks = [items[k::WORKERS] for k in range(WORKERS)]
-    print(f'render: {len(runs)} unique frames of {sum(r["n"] for r in runs)}, {WORKERS} workers')
-    with ProcessPoolExecutor(WORKERS) as ex:
-        done = sum(ex.map(_render_chunk, [(str(WORK / 'deck.html'), c, str(outdir), (T.W, T.H)) for c in chunks]))
+    sigs = page_sigs(html)
+    keys = [frame_key(sigs, r['st']) for r in runs]
+    want = set(keys)
+    for old in outdir.glob('*.jpg'):  # frames of older renders this one no longer uses
+        if old.stem not in want:
+            old.unlink()
+    todo, seen = [], set()
+    for k, r in zip(keys, runs):
+        if k not in seen and not (outdir / f'{k}.jpg').exists():
+            todo.append((k, r['st']))
+        seen.add(k)
+    chunks = [todo[k::WORKERS] for k in range(WORKERS)]
+    print(f'render: {len(runs)} unique frames of {sum(r["n"] for r in runs)}, '
+          f'{len(seen) - len(todo)} reused, {len(todo)} to render, {WORKERS} workers', flush=True)
+    done = 0
+    if todo:
+        with ProcessPoolExecutor(WORKERS) as ex:
+            done = sum(ex.map(_render_chunk, [(str(WORK / 'deck.html'), c, str(outdir), (T.W, T.H)) for c in chunks if c]))
     lines = ['ffconcat version 1.0']
-    for i, r in enumerate(runs):
-        lines += [f"file 'r{i:06d}.jpg'", f'duration {r["n"] / FPS:.6f}']
-    lines.append(f"file 'r{len(runs) - 1:06d}.jpg'")
+    for k, r in zip(keys, runs):
+        lines += [f"file '{k}.jpg'", f'duration {r["n"] / FPS:.6f}']
+    lines.append(f"file '{keys[-1]}.jpg'")
     (outdir / 'list.ffconcat').write_text('\n'.join(lines), encoding='utf-8')
-    return done
+    return len(runs)
 
 
 def cmd_render():
@@ -1387,9 +1453,257 @@ def cmd_rhythm():
             print('  ' + ln)
 
 
+SAMPLE_JS = """band => {
+  // anything visible on the current slide that reaches into the subtitle band: text, boxes, images,
+  // scene drawings (so it also catches parts a scene draws, which the stills check does not know)
+  const c = document.querySelector('.slide.cur') || [...document.querySelectorAll('.slide')].find(
+    s => getComputedStyle(s).display !== 'none' && +getComputedStyle(s).opacity > 0.5);
+  if (!c) return [];
+  const out = [], seen = new Set();
+  for (const el of c.querySelectorAll('*')) {
+    if (el.closest('.wm')) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width < 4 || r.height < 4 || r.width * r.height > 0.4 * innerWidth * innerHeight) continue;
+    if (!(r.bottom > band.top + 4 && r.top < band.bottom && r.right > band.left && r.left < band.right)) continue;
+    const cs = getComputedStyle(el);
+    if (cs.visibility === 'hidden' || +cs.opacity < 0.2) continue;
+    const own = [...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim());
+    const paint = own || /^(IMG|SVG|CANVAS|PATH|RECT|CIRCLE|ELLIPSE|POLYGON|LINE|USE|TEXT)$/i.test(el.tagName)
+      || (cs.backgroundColor !== 'rgba(0, 0, 0, 0)' && cs.backgroundColor !== 'transparent') || cs.backgroundImage !== 'none'
+      || parseFloat(cs.borderTopWidth) > 0;
+    if (!paint) continue;
+    let o = el.parentElement, op = 1;
+    for (; o && o !== c; o = o.parentElement) op *= +getComputedStyle(o).opacity;
+    if (op < 0.2) continue;
+    const name = el.id || (typeof el.className === 'string' && el.className.split(' ')[0]) || el.tagName.toLowerCase();
+    const key = name + '|' + (own ? el.textContent.trim().slice(0, 10) : '');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(`${name}${own ? '「' + el.textContent.replace(/\\s+/g, '').slice(0, 10) + '」' : ''} 下沿 y=${Math.round(r.bottom)}`);
+    if (out.length >= 6) break;
+  }
+  return out;
+}"""
+
+
+def cmd_sample():
+    """One real frame per spoken beat, three quarters of the way in (the subtitle is up, the camera is
+    where that line leaves it) -> work/sample.jpg, and work/sample.txt listing anything the subtitles
+    cover at that moment. stills shows each slide at rest; this shows the moments in between, in
+    seconds, so a camera that pushes a drawing under the subtitles is caught before the long render."""
+    from playwright.sync_api import sync_playwright
+    from PIL import Image
+    plan = json.loads((WORK / 'plan.json').read_text(encoding='utf-8'))
+    beats = [b for b in plan['beats'] if b.get('text')] or plan['beats']
+    if len(beats) > 48:
+        beats = [beats[round(i * (len(beats) - 1) / 47)] for i in range(48)]
+    sw = T.sub_max * T.sub_size * 1.04
+    band = {'top': T.H - T.sub_bottom - T.sub_size * 1.25, 'bottom': T.H - T.sub_bottom + 6,
+            'left': (T.W - sw) / 2, 'right': (T.W + sw) / 2}
+    sdir = WORK / 'sample'
+    sdir.mkdir(exist_ok=True)
+    for old in sdir.glob('*.jpg'):
+        old.unlink()
+    (WORK / 'deck.html').write_text(deck_html(), encoding='utf-8')
+    ids = [s.id for s in EP.SLIDES]
+    lines, paths = [], []
+    with sync_playwright() as pw:
+        br, pg = open_page(pw, WORK / 'deck.html', (T.W, T.H))
+        for i, b in enumerate(beats):
+            t = b['start'] + b['dur'] * 0.75
+            runs = frame_states(plan, t, t + 1 / FPS)
+            if not runs:
+                continue
+            st = runs[0]['st']
+            pg.evaluate('st => window.__frame(st)', st)
+            fp = sdir / f'{i:02d}.jpg'
+            pg.screenshot(path=str(fp), type='jpeg', quality=85)
+            paths.append(fp)
+            if st.get('sub') and st.get('alpha', 1) >= 1:
+                hits = pg.evaluate(SAMPLE_JS, band)
+                if hits:
+                    lines.append(f"{i:02d} {ids[b['slide']]:5s} {t:6.1f}s 「{b['text'][:14]}」 压字幕：" + '；'.join(hits))
+        br.close()
+    cols = 4 if T.W >= T.H else 8
+    w = (1920 if T.W >= T.H else 2048) // cols
+    h = round(w * T.H / T.W)
+    rows = math.ceil(len(paths) / cols)
+    sheet = Image.new('RGB', (w * cols, h * rows), 'white')
+    from PIL import ImageDraw
+    dr = ImageDraw.Draw(sheet)
+    for i, fp in enumerate(paths):
+        x, y = (i % cols) * w, (i // cols) * h
+        sheet.paste(Image.open(fp).convert('RGB').resize((w, h), Image.LANCZOS), (x, y))
+        dr.rectangle([x, y, x + 34, y + 22], fill='black')
+        dr.text((x + 5, y + 4), f'{i:02d}', fill='white')
+    sheet.save(WORK / 'sample.jpg', quality=88)
+    (WORK / 'sample.txt').write_text('# 抽帧预检：每句口播 3/4 处的真实画面（镜头、字幕都在当时的位置），列出被字幕压住的东西；'
+                                     '编号对应 sample.jpg 左上角\n' + ('\n'.join(lines) or '（无）') + '\n', encoding='utf-8')
+    print(f'sample ok: {len(paths)} moments -> work/sample.jpg; under the subtitles: {len(lines)} -> work/sample.txt')
+    for ln in lines[:8]:
+        print('  ' + ln[:160])
+
+
+def lint_is_stale():
+    """Has the voice changed since the last read-back? S05-08 shipped a re-voiced page nobody had checked."""
+    if SILENT or novoice() or not myvoice():
+        return False
+    lint = WORK / 'lint.txt'
+    if not lint.exists():
+        return True
+    newest = max((p.stat().st_mtime for p in TTS_DIR.glob('*.mp3')), default=0)
+    return newest > lint.stat().st_mtime
+
+
+CARRIED = {'through', 'magic', 'iris'}
+JUMP = 80  # px a thing may shift across a transition that promises continuity
+
+
+def scan_jumps(pg, plan, runs_at):
+    """A transition that carries something across: does the same label land where it left?"""
+    out = []
+    for i, sl in enumerate(plan['slides'][1:], 1):
+        if sl.get('tr') not in CARRIED:
+            continue
+        before, after = runs_at(sl['start'] - 2 / FPS), runs_at(sl['start'] + sl.get('td', TRANS) + 2 / FPS)
+        if not before or not after:
+            continue
+        side = []
+        for st in (before, after):
+            pg.evaluate('st => window.__frame(st)', st)
+            s = pg.evaluate('window.__scan()') or {'items': []}
+            by = {}
+            for it in s['items']:
+                if len(it['text']) >= 2:
+                    by.setdefault(it['text'], []).append(it['lines'][0])
+            side.append({k: v[0] for k, v in by.items() if len(v) == 1})
+        for text in set(side[0]) & set(side[1]):
+            a, b = side[0][text], side[1][text]
+            d = math.hypot((a[0] + a[2] - b[0] - b[2]) / 2, (a[1] + a[3] - b[1] - b[3]) / 2)
+            if d > JUMP:
+                out.append(f"转场跳位 {sl['id']} 「{text[:12]}」 换页时跳 {d:.0f}px（{sl['start']:.1f}s，{sl['tr']}）")
+    return out
+
+
+def scan_idle_pixels(pg, idle, at):
+    """Text standing still doesn't mean the picture is: a bar can grow, a line can draw. Look at the
+    candidates, one small frame a second, subtitles masked; keep what really stays still that long."""
+    import io
+    import qa
+    from PIL import Image
+    out = []
+    keep = round(T.H * .68), round(T.H * .86)  # the subtitle band of either layout, roughly
+    seen = []
+    for sid, a, b, said in sorted(idle, key=lambda x: x[1]):
+        if any(u <= a and b <= v for u, v in seen):  # same stretch from both candidate lists
+            continue
+        seen.append((a, b))
+        anchor, since, t = None, a, a
+        spans = []
+        while t <= b:
+            pg.evaluate('st => window.__frame(st)', at(t))
+            im = Image.open(io.BytesIO(pg.screenshot(type='jpeg', quality=50))).convert('L').resize((T.W // 4, T.H // 4))
+            x = np.asarray(im, dtype=np.int16).copy()
+            x[keep[0] // 4 if T.H > T.W else round(T.H * .82) // 4:keep[1] // 4 if T.H > T.W else T.H // 4] = 0
+            if anchor is not None and (np.abs(x - anchor) > 24).mean() > .002:
+                spans.append((since, t))
+                anchor, since = x, t
+            elif anchor is None:
+                anchor = x
+            t += 1.0
+        spans.append((since, b))
+        out += [(sid, u, v, said) for u, v in spans if v - u >= qa.IDLE]
+    return out
+
+
+def scan_covers():
+    """Covers: the Bilibili 16:9 cover keeps its content inside the 4:3 middle its feed shows (S05-07, S05-08).
+    Measured on the picture itself: whatever differs from the background, shadows and all."""
+    from PIL import Image
+    out = []
+    for name, (size, _body) in (getattr(EP, 'COVERS', {}) or {}).items():
+        fp = OUT / f'{name}.png'
+        if 'B站' not in name or not fp.exists():
+            continue
+        a = np.asarray(Image.open(fp).convert('RGB'), dtype=np.int16)
+        xs = np.where((np.abs(a - a[size[1] // 2, 2]).max(axis=2) > 24).sum(axis=0) > 2)[0]
+        lo, hi = (size[0] - size[1] * 4 / 3) / 2, (size[0] + size[1] * 4 / 3) / 2
+        if len(xs) and (xs[0] < lo + 20 or xs[-1] > hi - 20):
+            out.append(f'封面 {name}：内容 x {xs[0]}–{xs[-1]} 贴着或出了 4:3 中间区（{lo:.0f}–{hi:.0f}，两边各留 20px）')
+    return out
+
+
+def cmd_scan():
+    """Geometry of every text, four times a second, no screenshots -> work/scan.txt. See qa.Scan."""
+    import bisect
+    import qa
+    from playwright.sync_api import sync_playwright
+    if lint_is_stale():
+        print('scan: the voice changed since the last read-back, running lint first', flush=True)
+        cmd_lint()
+    plan = json.loads((WORK / 'plan.json').read_text(encoding='utf-8'))
+    runs = frame_states(plan)
+    starts = [r['f'] for r in runs]
+
+    def at(t):
+        i = bisect.bisect_right(starts, max(0, t) * FPS) - 1
+        return runs[i]['st'] if i >= 0 else None
+
+    zones = [dict(z, box=([0, 0, round(T.W * qa.CROP), T.H] if z['box'][0] == 0 else [T.W - round(T.W * qa.CROP), 0, T.W, T.H]))
+             if '裁切' in z.get('name', '') else z for z in T.avoid]
+    sc = qa.Scan(T.W, T.H, zones, EP.META.get('scan_ignore') or ())
+    beats = [b for b in plan['beats'] if b.get('text')]
+    (WORK / 'deck.html').write_text(deck_html(), encoding='utf-8')
+    notes = []
+    t0 = time.time()
+    n = 0
+    with sync_playwright() as pw:
+        br, pg = open_page(pw, WORK / 'deck.html', (T.W, T.H))
+        pg.add_script_tag(content=(ENGINE / 'scan.js').read_text(encoding='utf-8'))
+        t = 0.0
+        while t < plan['total']:
+            st = at(t)
+            if st and st.get('alpha', 1) >= 1 and st.get('prev') is None:  # geometry of a page mid-transition means nothing
+                pg.evaluate('st => window.__frame(st)', st)
+                s = pg.evaluate('window.__scan()')
+                if s:
+                    narr = next((b['text'] for b in beats if b['start'] <= t < b['start'] + b['dur']), '')
+                    sc.feed(t, s, narr, plan['slides'][st['cur']]['id'])
+                    n += 1
+            t = round(t + qa.SCAN_STEP, 3)
+        notes += scan_jumps(pg, plan, at)
+        # candidates: nothing new by the timeline, or no text changing; the picture decides
+        sc.idle = scan_idle_pixels(pg, sc.idle + qa.idle_candidates(plan, qa.IDLE), at)
+        br.close()
+    notes += scan_covers() + qa.scan_plan_notes(plan)
+    lines, nblock = qa.scan_report(sc, notes)
+    (WORK / 'scan.txt').write_text('\n'.join(lines) + '\n', encoding='utf-8')
+    (WORK / 'scan.json').write_text(json.dumps({'block': nblock}), encoding='utf-8')
+    print(f'scan: {n} moments in {time.time() - t0:.0f}s, {nblock} blocking, '
+          f'{sum(1 for ln in lines if ln and not ln.startswith("#")) - nblock} other -> {WORK.name}/scan.txt')
+    shown = [ln for ln in lines[3:] if ln and ln != '（无）']
+    for ln in shown[:24]:
+        print('  ' + ln[:150])
+    if len(shown) > 24:
+        print(f'  ... {len(shown) - 24} more in scan.txt')
+
+
+def cmd_gate():
+    """Stop `all` before the long render when the scan found something the QC would send back."""
+    r = json.loads((WORK / 'scan.json').read_text(encoding='utf-8'))
+    if r['block']:
+        sys.exit(f"scan: {r['block']} blocking problems, not rendering (see {WORK / 'scan.txt'}).\n"
+                 "Fix them, or list what is intended in META['scan_ignore']; `render video` skips this gate.")
+
+
 def _on_slide(c, s):
-    """Is action c used in one of slide s's beats?"""
-    return any((it[0] if isinstance(it, tuple) else it) is c for b in s.beats for it in _flat(b['show']))
+    """Is action c used in one of slide s's beats (itself, or riding along with one: tip() moves the pans)?"""
+    for b in s.beats:
+        for it in _flat(b['show']):
+            x = it[0] if isinstance(it, tuple) else it
+            if x is c or (isinstance(x, deck.Cue) and any(a is c for a in x.also)):
+                return True
+    return False
 
 
 def cmd_stills():
@@ -1451,11 +1765,50 @@ def cmd_stills():
         print('  ' + ln)
     if len(layout) > 12:
         print(f'  ... {len(layout) - 12} more in layout.txt')
+    cmd_poly()
+
+
+def cmd_poly():
+    """Polyphones in the narration -> poly.txt, at writing time (runs with stills; needs no TTS)."""
+    if novoice():
+        return
+    import polycheck
+    lines, n = polycheck.scan([(s.id, para(s)[0]) for s in EP.SLIDES if voiced(s)])
+    (WORK / 'poly.txt').write_text('\n'.join(lines) + '\n', encoding='utf-8')
+    print(f'poly: {n} polyphone words worth rephrasing -> {WORK.name}/poly.txt')
 
 
 STEPS = {'tts': cmd_tts, 'lint': cmd_lint, 'plan': cmd_plan, 'audio': cmd_audio, 'stills': cmd_stills,
-         'render': cmd_render, 'video': cmd_video, 'rhythm': cmd_rhythm, 'freeze': cmd_freeze}
-GROUPS = {'all': ['tts', 'plan', 'audio', 'stills', 'render', 'video'], 'check': ['tts', 'lint', 'plan', 'stills', 'rhythm']}
+         'render': cmd_render, 'video': cmd_video, 'sample': cmd_sample, 'rhythm': cmd_rhythm, 'freeze': cmd_freeze, 'poly': cmd_poly,
+         'scan': cmd_scan, 'gate': cmd_gate}
+GROUPS = {'all': ['tts', 'plan', 'audio', 'stills', 'sample', 'scan', 'gate', 'render', 'video'],
+          'check': ['tts', 'lint', 'plan', 'stills', 'rhythm', 'sample', 'scan']}
+
+TIMINGS = REPO / 'stats' / 'steps.jsonl'
+
+
+def timed(step, fn, *a):
+    """Run one step and append how long it took to stats/steps.jsonl (author 2026-11-04: keep the
+    timings of every run so the workflow's slow spots can be analysed later)."""
+    import datetime
+    import time
+    t0 = time.time()
+    ok = False
+    try:
+        fn(*a)
+        ok = True
+    finally:
+        try:
+            voiced_chars = sum(len(para(s)[0]) for s in EP.SLIDES if voiced(s)) if not novoice() else 0
+            rec = {'at': datetime.datetime.now().isoformat(timespec='seconds'), 'episode': NAME, 'src': str(SRC).replace(str(Path.home()), '~'),
+                   'step': step, 'args': [str(x) for x in a], 'sec': round(time.time() - t0, 1), 'ok': ok,
+                   'slides': len(EP.SLIDES), 'chars': voiced_chars, 'voice': meta('voice')}
+            TIMINGS.parent.mkdir(exist_ok=True)
+            with TIMINGS.open('a', encoding='utf-8') as f:
+                f.write(json.dumps(rec, ensure_ascii=False) + '\n')
+        except Exception as e:  # timing must never break a build
+            print(f'(timing not recorded: {e})')
+
 
 def main(argv):
     if not argv:
@@ -1463,19 +1816,27 @@ def main(argv):
     args = argv[1:] or ['all']
     if args[0] == 'silent':
         load_episode(argv[0], sub='silent')
-        cmd_silent(*args[1:3])
+        timed('silent', cmd_silent, *args[1:3])
+        return
+    if args[0] == 'scan' and args[1:] == ['silent']:  # before any voice: timings estimated from the script
+        global SILENT
+        load_episode(argv[0], sub='silent')
+        SILENT = True
+        timed('plan', cmd_plan)
+        timed('stills', cmd_stills)
+        timed('scan', cmd_scan)
         return
     load_episode(argv[0])
     if args[0] == 'preview':
         for st in ('tts', 'plan', 'audio'):
-            STEPS[st]()
-        cmd_preview(*args[1:3])
+            timed(st, STEPS[st])
+        timed('preview', cmd_preview, *args[1:3])
         return
     for a in args:
         for st in GROUPS.get(a, [a]):
             if st not in STEPS:
                 sys.exit(f'unknown step: {st}\n\n{__doc__}')
-            STEPS[st]()
+            timed(st, STEPS[st])
 
 
 if __name__ == '__main__':
