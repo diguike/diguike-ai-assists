@@ -580,7 +580,9 @@ def lint_myvoice():
             if q.get('lost'):
                 timing.append(f'{s.id:5s} {q["tries"]} 遍都丢了最后一个字（去听；换个结尾的说法）  {q["text"][:24]}')
             if q.get('runon'):
-                timing.append(f'{s.id:5s} {q["tries"]} 遍都在逗号处连读 {q["runon"]} 处  {q["text"][:24]}')
+                timing.append(f'{s.id:5s} {q["tries"]} 遍都在逗号处连读 {q["runon"]} 处（换个说法）  {q["text"][:24]}')
+            for b in q.get('breaks') or []:  # myvoice-tts 0.5: a pause inside a word, by an English word, after a short subject
+                timing.append(f'{s.id:5s} {q["tries"]} 遍都断错了 {b}（换个说法，或把英文和中文之间的空格去掉 / 加上）')
             if q.get('cut'):  # myvoice-tts 0.4.1 already let it die away over 90 ms; still worth a listen
                 timing.append(f'{s.id:5s} {q["tries"]} 遍都在最后一个字还响着时结束（已做 90 ms 衰减，去听句尾）  {q["text"][:24]}')
         words = word_spans(text, js['events'])
@@ -1772,10 +1774,15 @@ def cmd_poly():
     """Polyphones in the narration -> poly.txt, at writing time (runs with stills; needs no TTS)."""
     if novoice():
         return
+    import commacheck
     import polycheck
-    lines, n = polycheck.scan([(s.id, para(s)[0]) for s in EP.SLIDES if voiced(s)])
-    (WORK / 'poly.txt').write_text('\n'.join(lines) + '\n', encoding='utf-8')
-    print(f'poly: {n} polyphone words worth rephrasing -> {WORK.name}/poly.txt')
+    items = [(s.id, para(s)[0]) for s in EP.SLIDES if voiced(s)]
+    lines, n = polycheck.scan(items)
+    comma_lines, nc = commacheck.scan(items)  # commas the script put in the wrong place (2026-11-08)
+    (WORK / 'poly.txt').write_text('\n'.join(lines + comma_lines) + '\n', encoding='utf-8')
+    print(f'poly: {n} polyphone words worth rephrasing, {nc} misplaced commas -> {WORK.name}/poly.txt')
+    for ln in comma_lines[2:] if nc else []:
+        print('  ' + ln)
 
 
 STEPS = {'tts': cmd_tts, 'lint': cmd_lint, 'plan': cmd_plan, 'audio': cmd_audio, 'stills': cmd_stills,

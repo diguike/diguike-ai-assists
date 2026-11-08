@@ -105,16 +105,19 @@ def ride(x, sr, target_db=-21.0, tol_db=2.5, max_db=6.0, sigma=.3):
 
 # Shortest pause after each mark, in seconds: a hierarchy, not one length for every mark. A full
 # stop or a question gets a clear beat (listeners heard sentences "crash into each other" at
-# 0.35 s); a comma only gets a breath. 、 is a list separator and keeps whatever the voice did.
-GAPS = {'，': .15, ',': .15, '：': .22, ':': .22, '；': .3, ';': .3,
+# 0.35 s); a comma only gets a breath. 、 is a list separator and gets the shortest beat.
+# Every mark pauses longer than any pause without one (CAPS['']): the author, 2026-11-08, 「标点本身的停顿
+# 强度是大于其他的才对」. A comma went 0.15 -> 0.25 after the author heard S05-12 sentences both ways.
+GAPS = {'、': .12, '，': .25, ',': .25, '：': .28, ':': .28, '；': .32, ';': .32,
         '。': .5, '！': .5, '!': .5, '？': .55, '?': .55}
 
 
 # Longest pause a take may hold at each mark, in seconds (the other end of GAPS). The clone sometimes
 # stops for 0.3 s inside a phrase (「朋友 | 做生意」, before a quoted word, after an English name) or
 # holds a comma for 0.6 s; the author heard those as a word that "suddenly stops, then the rest
-# comes too late to be one sentence" (2026-10-31). '' is a pause with no mark at all.
-CAPS = {'': .12, '「': .16, '“': .16, '、': .2, '，': .32, ',': .32, '…': .4, '：': .4, ':': .4, '；': .42, ';': .42,
+# comes too late to be one sentence" (2026-10-31). '' is a pause with no mark at all: 0.12 -> 0.06 on
+# 2026-11-08, so a pause the voice takes mid-phrase stays well under the shortest mark (GAPS).
+CAPS = {'': .06, '「': .16, '“': .16, '、': .2, '，': .32, ',': .32, '…': .4, '：': .4, ':': .4, '；': .42, ';': .42,
         '。': .62, '！': .62, '!': .62, '？': .65, '?': .65}
 
 
