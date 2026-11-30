@@ -1,0 +1,23 @@
+{
+  "name": "stage-play-writing",
+  "version": "1.0.0",
+  "description": "For playwrights, directors, drama clubs and anyone who wants to write a Chinese stage play. Turns an idea into a stageable script in one delivery (premise, character bios, scene outline, full text) with an honest coverage-style self-review; writes coverage reports with quoted notes and a stage-readiness verdict; runs focused checks; gives alternative fixes or rewrites a named scene, so the script can be refined round after round.",
+  "author": {
+    "name": "递归客",
+    "email": "49486125+diguike@users.noreply.github.com"
+  },
+  "homepage": "https://github.com/diguike/diguike-ai-assists/tree/main/experts/stage-play-writing",
+  "license": "MIT",
+  "keywords": [
+    "playwriting",
+    "stage play",
+    "script coverage",
+    "script revision",
+    "dramaturgy",
+    "话剧",
+    "剧本",
+    "编剧",
+    "写剧本",
+    "剧本修改"
+  ]
+}

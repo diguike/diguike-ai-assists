@@ -1,0 +1,20 @@
+{
+  "name": "ai-native-coach",
+  "version": "1.0.0",
+  "description": "AI 工作法教练：解释术语、讲 AI 工具的功能和最佳实践，体检整理工作文件夹，搭好说明文件、状态文件、决策记录和技能，让 AI 每次都能接上昨天的活。",
+  "author": {
+    "name": "递归客",
+    "email": "49486125+diguike@users.noreply.github.com"
+  },
+  "homepage": "https://github.com/diguike/diguike-ai-assists/tree/main/experts/ai-native-coach",
+  "license": "MIT",
+  "keywords": [
+    "AI使用教程",
+    "最佳实践",
+    "AI native",
+    "工作区",
+    "文件夹整理",
+    "说明文件",
+    "新手"
+  ]
+}

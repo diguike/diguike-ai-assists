@@ -1,0 +1,22 @@
+{
+  "name": "academic-book-writing",
+  "version": "1.0.0",
+  "description": "帮高校教授、研究者和行业专家把多年研究与经验写成学术专著：立项建书稿项目，整理素材成知识卡片和参考文献表，出候选目录，按作者材料逐章写初稿（出处回原文标页码，找不到标待核），逐章审稿、复审、按意见最小改动精修，全书体检，写前言。",
+  "author": {
+    "name": "递归客",
+    "email": "49486125+diguike@users.noreply.github.com"
+  },
+  "homepage": "https://github.com/diguike/diguike-ai-assists/tree/main/experts/academic-book-writing",
+  "license": "MIT",
+  "keywords": [
+    "学术专著",
+    "学术写作",
+    "写书",
+    "出书",
+    "书稿",
+    "审稿",
+    "引文核对",
+    "高校教师",
+    "行业专家"
+  ]
+}

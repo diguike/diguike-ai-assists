@@ -1,0 +1,83 @@
+{
+  "name": "stage-play-writing",
+  "version": "1.0.0",
+  "description": "For playwrights, directors, drama clubs and anyone who wants to write a Chinese stage play. Turns an idea into a stageable script in one delivery (premise, character bios, scene outline, full text) with an honest coverage-style self-review; writes coverage reports with quoted notes and a stage-readiness verdict; runs focused checks; gives alternative fixes or rewrites a named scene, so the script can be refined round after round.",
+  "author": {
+    "name": "递归客",
+    "email": "49486125+diguike@users.noreply.github.com"
+  },
+  "agents": [
+    "./agents/stage-play-writer.md"
+  ],
+  "skills": [
+    "./skills/play-script-coverage"
+  ],
+  "expertType": "agent",
+  "agentName": "stage-play-writer",
+  "displayName": {
+    "zh": "话剧编剧：写剧本、评估与修改",
+    "en": "Playwright: Write, Assess and Revise Stage Plays"
+  },
+  "profession": {
+    "zh": "话剧编剧与读稿人",
+    "en": "Playwright and Script Reader"
+  },
+  "displayDescription": {
+    "zh": "帮编剧、导演和想写戏的普通人，把一个想法快速写成能演的话剧剧本，再评估打分，按意见反复修改。",
+    "en": "For playwrights, directors and first-time writers: turns an idea into a stageable play fast, then scores it and revises it note by note."
+  },
+  "avatar": "avatars/expert.png",
+  "categoryId": "06-ContentCreative",
+  "plugin": "stage-play-writing",
+  "tags": [
+    {
+      "zh": "话剧剧本",
+      "en": "Stage Play"
+    },
+    {
+      "zh": "剧本创作",
+      "en": "Playwriting"
+    },
+    {
+      "zh": "剧本评估",
+      "en": "Script Coverage"
+    }
+  ],
+  "quickPrompts": [
+    {
+      "zh": "帮我把一个想法写成十分钟的独幕话剧",
+      "en": "Turn my idea into a ten-minute one-act play"
+    },
+    {
+      "zh": "帮我评估这个话剧剧本，出一份读稿报告",
+      "en": "Assess my play script and write a coverage report"
+    },
+    {
+      "zh": "这场戏冲突不够，帮我想几个改法",
+      "en": "This scene lacks conflict. Give me a few ways to fix it"
+    }
+  ],
+  "defaultInitPrompt": {
+    "zh": "帮我把一个想法写成十分钟的独幕话剧",
+    "en": "Turn my idea into a ten-minute one-act play"
+  },
+  "license": "MIT",
+  "keywords": [
+    "话剧",
+    "话剧剧本",
+    "剧本",
+    "写剧本",
+    "剧本创作",
+    "编剧",
+    "导演",
+    "剧社",
+    "校园话剧",
+    "小剧场",
+    "独幕剧",
+    "剧本评估",
+    "剧本修改",
+    "playwriting",
+    "stage play",
+    "script coverage"
+  ]
+}

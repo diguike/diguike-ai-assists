@@ -1,0 +1,31 @@
+{
+  "dataset_name": "ai-native-coach-eval",
+  "profile": {
+    "dimensions": [
+      {
+        "key": "task_completion",
+        "name": "任务完成度",
+        "weight": 0.45
+      },
+      {
+        "key": "instruction_follow",
+        "name": "指令遵循",
+        "weight": 0.25
+      },
+      {
+        "key": "factuality",
+        "name": "事实准确性",
+        "weight": 0.15
+      },
+      {
+        "key": "rule_compliance",
+        "name": "规则合规与如实反馈",
+        "weight": 0.15
+      }
+    ],
+    "aggregation": {
+      "pass_threshold": 60,
+      "excellent_threshold": 85
+    }
+  }
+}

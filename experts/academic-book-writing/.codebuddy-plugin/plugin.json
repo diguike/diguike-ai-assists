@@ -1,0 +1,83 @@
+{
+  "name": "academic-book-writing",
+  "version": "1.0.0",
+  "description": "For university professors, researchers and domain experts who want to turn years of research and experience into a published book. Sets up a book project, organises source materials into notes, a bibliography and a glossary, proposes and finalises a table of contents, drafts chapters strictly from the author's materials with page-level citations (marking anything unsourced for verification), reviews chapters with citation checks against the sources and numbered must-fix lists, makes minimal traceable revisions, checks the whole book for cross-chapter inconsistencies, and drafts a preface from the author's own answers.",
+  "author": {
+    "name": "递归客",
+    "email": "49486125+diguike@users.noreply.github.com"
+  },
+  "license": "MIT",
+  "keywords": [
+    "学术专著",
+    "学术写作",
+    "写书",
+    "出书",
+    "出版",
+    "书稿",
+    "审稿",
+    "引文核对",
+    "参考文献",
+    "高校教师",
+    "教授",
+    "研究者",
+    "行业专家",
+    "经验沉淀"
+  ],
+  "agents": [
+    "./agents/academic-book-writer.md"
+  ],
+  "skills": [
+    "./skills/book-rules",
+    "./skills/book-writing",
+    "./skills/manuscript-review"
+  ],
+  "expertType": "agent",
+  "agentName": "academic-book-writer",
+  "displayName": {
+    "zh": "学术专著：写书、审稿与引文核对",
+    "en": "Academic Book Writing: Drafting, Review and Citation Checks"
+  },
+  "profession": {
+    "zh": "学术专著写作编辑",
+    "en": "Academic Book Editor"
+  },
+  "displayDescription": {
+    "zh": "帮高校教授和行业专家把多年研究与经验写成专著出版：按你的材料逐章起草，引文回原文核对，再审稿精修。",
+    "en": "Helps professors and domain experts turn years of research and experience into a published monograph: drafts chapters from your materials, checks every citation, then reviews and revises."
+  },
+  "avatar": "avatars/expert.png",
+  "categoryId": "06-ContentCreative",
+  "defaultInitPrompt": {
+    "zh": "我想把自己的研究写成一本书，帮我立项",
+    "en": "I want to turn my research into a book. Help me set up the project"
+  },
+  "plugin": "academic-book-writing",
+  "tags": [
+    {
+      "zh": "学术写作",
+      "en": "Academic Writing"
+    },
+    {
+      "zh": "写书出版",
+      "en": "Book Publishing"
+    },
+    {
+      "zh": "引文核对",
+      "en": "Citation Check"
+    }
+  ],
+  "quickPrompts": [
+    {
+      "zh": "我想把自己的研究写成一本书，帮我立项",
+      "en": "I want to turn my research into a book. Help me set up the project"
+    },
+    {
+      "zh": "按我的材料写这一章的初稿，出处标到页码",
+      "en": "Draft this chapter from my materials, citing page numbers"
+    },
+    {
+      "zh": "审这一章：核对引文，给出修改清单",
+      "en": "Review this chapter: check citations and list required fixes"
+    }
+  ]
+}

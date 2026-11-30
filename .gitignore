@@ -4,3 +4,5 @@ __pycache__/
 .venv/
 work/
 out/
+/dist/
+/skills/video-studio-lite/stats/

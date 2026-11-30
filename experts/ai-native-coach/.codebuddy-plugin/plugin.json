@@ -1,0 +1,82 @@
+{
+  "name": "ai-native-coach",
+  "version": "1.0.0",
+  "description": "A coach for anyone who wants to get better at using AI. Looks at how you actually work (your questions and your folders), answers questions about AI terms and features, shares best practices, checks and reorganizes work folders for AI, and sets up instruction files, status files, decision records and reusable skills, one step at a time.",
+  "author": {
+    "name": "递归客",
+    "email": "49486125+diguike@users.noreply.github.com"
+  },
+  "license": "MIT",
+  "keywords": [
+    "AI入门",
+    "AI教程",
+    "AI使用教程",
+    "最佳实践",
+    "提示词",
+    "上下文",
+    "技能",
+    "专家",
+    "记忆",
+    "新手",
+    "工作区",
+    "文件夹整理",
+    "说明文件",
+    "AI native"
+  ],
+  "agents": [
+    "./agents/ai-native-coach.md"
+  ],
+  "skills": [
+    "./skills/ai-native-practices",
+    "./skills/workspace-checkup"
+  ],
+  "expertType": "agent",
+  "agentName": "ai-native-coach",
+  "displayName": {
+    "zh": "AI工作法教练：最佳实践与教程",
+    "en": "AI-Native Work Coach: Best Practices and How-tos"
+  },
+  "profession": {
+    "zh": "AI 工作法教练",
+    "en": "AI-Native Work Coach"
+  },
+  "displayDescription": {
+    "zh": "了解你怎么用AI、文件怎么放，全方位解答AI疑问，给最佳实践，一步步带你把AI用得越来越顺手。",
+    "en": "Learns how you use AI and where your files live, answers your AI questions, and coaches you step by step with best practices."
+  },
+  "avatar": "avatars/expert.png",
+  "categoryId": "04-DataAI",
+  "defaultInitPrompt": {
+    "zh": "看看我这个文件夹，AI 用起来哪里不顺",
+    "en": "Look at my folder: where does the AI get stuck?"
+  },
+  "plugin": "ai-native-coach",
+  "tags": [
+    {
+      "zh": "AI入门",
+      "en": "AI Basics"
+    },
+    {
+      "zh": "最佳实践",
+      "en": "Best Practices"
+    },
+    {
+      "zh": "文件夹整理",
+      "en": "Folder Cleanup"
+    }
+  ],
+  "quickPrompts": [
+    {
+      "zh": "看看我这个文件夹，AI 用起来哪里不顺",
+      "en": "Look at my folder: where does the AI get stuck?"
+    },
+    {
+      "zh": "AI 老是忘了我上次说的要求，怎么办",
+      "en": "The AI keeps forgetting what I told it last time"
+    },
+    {
+      "zh": "上下文、技能、专家这些词是什么意思",
+      "en": "What do context, skills and experts mean?"
+    }
+  ]
+}
